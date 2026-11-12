@@ -1,0 +1,38 @@
+name: Clean GitHub Actions artifacts
+
+on:
+  push:
+    paths:
+      - '.github/workflows/actions-artifact-cleanup.yml'
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Delete all stored workflow artifacts (keep source code and releases)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          total=0
+          while true; do
+            response="$(gh api "repos/$REPO/actions/artifacts?per_page=100")"
+            count="$(jq '.artifacts | length' <<< "$response")"
+            if [[ "$count" -eq 0 ]]; then
+              break
+            fi
+            while IFS= read -r artifact_id; do
+              gh api -X DELETE "repos/$REPO/actions/artifacts/$artifact_id" >/dev/null
+              total=$((total + 1))
+              echo "Deleted stored artifact $artifact_id"
+            done < <(jq -r '.artifacts[].id' <<< "$response")
+          done
+          echo "Deleted $total artifacts in $REPO"
